@@ -417,3 +417,6 @@ RESQ-4.0/
 *Every dispatch is confirmed by a human. All demo dispatches are clearly marked SIMULATION.*
 
 </div>
+
+## 🎥 Demo Video
+Watch the full walkthrough here: https://youtu.be/ncQjenYsfic
