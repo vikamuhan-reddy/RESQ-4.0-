@@ -405,7 +405,6 @@ RESQ-4.0/
 | Document | Contents |
 |----------|----------|
 | [DEMO.md](DEMO.md) | 3-minute stage demo walkthrough (script + screenshots) |
-| [SUBMISSION.md](SUBMISSION.md) | Hackathon integration checklist & submission notes |
 | [/docs](http://localhost:8000/docs) | Live interactive FastAPI swagger (run app first) |
 
 ---
