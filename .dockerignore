@@ -1,0 +1,10 @@
+.git
+.venv
+venv
+.env
+**/__pycache__
+*.db
+backend/recordings
+backend/band_agent.json
+tests
+*.md

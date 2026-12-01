@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RESQ Caller</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="min-h-screen bg-[#070b14] text-slate-100 flex items-start sm:items-center justify-center p-4">
+<main class="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-2xl space-y-4">
+    <div class="flex items-center justify-between">
+        <div>
+            <div class="text-xs font-mono text-amber-300">DEMO · not a real emergency line</div>
+            <h1 class="text-lg font-extrabold">RESQ emergency call</h1>
+        </div>
+        <select id="lang" class="bg-slate-950 border border-slate-700 text-xs rounded-lg px-2 py-1.5">
+            <option value="ta">தமிழ்</option>
+            <option value="en">English</option>
+        </select>
+    </div>
+
+    <div class="text-[12px] bg-red-950/50 border border-red-800 rounded-lg p-2.5 text-red-100">
+        <strong>This is a demonstration, not emergency help.</strong> In a real emergency, call <strong>112</strong>.
+        <div class="text-red-200/80 mt-1">An AI assistant answers; an operator watches. Your voice, words and location are recorded
+            for the demo and processed by Google Gemini and the demo's messaging tools.</div>
+    </div>
+
+    <p id="insecure" class="hidden text-[11px] text-amber-300 bg-amber-950/40 border border-amber-800 rounded-lg p-2">
+        Voice and location need https or localhost. You can still type your report.
+    </p>
+
+    <section id="pre-call" class="py-6 flex flex-col items-center gap-3">
+        <button id="btn-call" class="w-28 h-28 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-4xl shadow-lg shadow-emerald-900/50">
+            <i class="fas fa-phone"></i>
+        </button>
+        <div class="text-sm font-semibold">Call RESQ</div>
+        <p class="text-[11px] text-slate-400 text-center">Speak normally. The assistant will ask what it needs to know.</p>
+    </section>
+
+    <section id="in-call" class="hidden space-y-4">
+        <div class="flex items-center justify-between text-xs font-mono">
+            <span class="text-emerald-400"><i class="fas fa-circle text-[8px] mr-1"></i><span id="call-state">Connecting…</span></span>
+            <span id="call-time" class="text-slate-400">0:00</span>
+        </div>
+
+        <!-- Hands-free AI voice -->
+        <div id="live-box" class="hidden space-y-2">
+            <div class="flex items-center gap-3 p-3 rounded-xl bg-cyan-950/40 border border-cyan-800">
+                <i class="fas fa-robot text-cyan-300 text-xl"></i>
+                <div class="flex-1">
+                    <div class="text-[12px] font-semibold text-cyan-200">Talking to the RESQ assistant</div>
+                    <div class="h-1.5 mt-1 rounded bg-slate-800 overflow-hidden"><div id="level" class="h-1.5 bg-emerald-400" style="width:0%"></div></div>
+                </div>
+            </div>
+            <div id="transcript" class="space-y-1.5 max-h-56 overflow-y-auto text-sm"></div>
+            <p id="partial" class="text-[11px] text-slate-500 italic min-h-[1rem]"></p>
+        </div>
+
+        <!-- Fallback: tap to speak, one statement at a time -->
+        <div id="fallback-box" class="hidden space-y-3">
+            <div class="p-3 rounded-xl bg-cyan-950/40 border border-cyan-800 min-h-[72px]">
+                <div class="text-[10px] font-bold uppercase text-cyan-400 mb-1 flex items-center justify-between">
+                    <span>RESQ asks</span>
+                    <button id="btn-replay" class="text-cyan-300 hidden" title="Hear again"><i class="fas fa-volume-high"></i></button>
+                </div>
+                <p id="question" class="text-base font-semibold leading-snug">What is your emergency?</p>
+            </div>
+            <div class="flex flex-col items-center gap-2">
+                <canvas id="caller-wave" width="240" height="32" class="w-60 h-8 rounded"></canvas>
+                <button id="btn-mic" class="w-20 h-20 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white text-3xl shadow-lg">
+                    <i class="fas fa-microphone"></i>
+                </button>
+                <div id="mic-label" class="text-xs text-slate-400">Tap to speak</div>
+                <p id="preview" class="text-xs text-slate-300 text-center min-h-[1rem]"></p>
+            </div>
+        </div>
+
+        <div class="flex gap-2">
+            <input id="typed" type="text" maxlength="1500" placeholder="…or type what is happening" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+            <button id="btn-send" class="px-3 rounded-lg bg-slate-800 border border-slate-700 text-cyan-300"><i class="fas fa-paper-plane"></i></button>
+        </div>
+
+        <div>
+            <div class="text-[10px] font-bold uppercase text-slate-400 mb-1">Help status</div>
+            <ul id="help" class="space-y-1 text-sm"><li class="text-slate-500 text-xs">Tell us what happened so we can send the right help.</li></ul>
+        </div>
+
+        <p id="note" class="text-[11px] text-slate-400 min-h-[1rem]"></p>
+        <button id="btn-hangup" class="w-full py-2.5 rounded-xl bg-red-600 hover:bg-red-500 font-bold"><i class="fas fa-phone-slash mr-2"></i>Hang up</button>
+    </section>
+
+    <section id="ended" class="hidden text-center py-6 space-y-2">
+        <div class="text-lg font-bold">Call ended</div>
+        <p class="text-sm text-slate-400">Your report stays with the operator, even though the call ended.</p>
+        <button onclick="location.reload()" class="text-xs text-cyan-300 underline">New call</button>
+    </section>
+</main>
+
+<script src="/static/js/api.js"></script>
+<script src="/static/js/voice_recorder.js"></script>
+<script src="/static/js/live_call.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const ICON = { DISPATCH_EMS: '🚑', NOTIFY_FIRE_RESCUE: '🚒', ALERT_POLICE: '🚓', ALERT_TRAFFIC_POLICE: '🚦' };
+// Only what a department has actually done is shown; nothing is promised before that
+const STAGE_TEXT = { ACKNOWLEDGED: 'acknowledged ✓', ASSIGNED: 'a unit is assigned', EN_ROUTE: 'on the way', ON_SCENE: 'at the scene', COMPLETED: 'finished' };
+const STATUS_TEXT = { CREATED: 'being arranged', QUEUED: 'being arranged', SENT: 'notified', FAILED: 'operator is following up' };
+let call = null, client = null, liveReady = false, startedAt = null, lastQuestion = null, stream = null, timer = null;
+
+if (!window.isSecureContext) $('insecure').classList.remove('hidden');
+const note = (m) => { $('note').textContent = m; };
+const lang = () => $('lang').value;
+$('lang').onchange = () => voiceInterface.setLanguage(lang());
+voiceInterface.setLanguage(lang());
+
+function render(view) {
+    if (!view) return;
+    if (view.merged) {
+        $('help').innerHTML = '<li class="text-cyan-300 text-xs">Your report was linked to an emergency that is already being handled.</li>';
+        return;
+    }
+    const items = (view.help || []).map(h => {
+        const text = STAGE_TEXT[h.stage] || (h.status === 'CREATED' && h.pre_alerted ? 'alerted, getting ready' : STATUS_TEXT[h.status]);
+        return text ? `<li>${ICON[h.action_type] || '🆘'} ${esc(h.agency)}: <strong>${esc(text)}</strong></li>` : '';
+    }).join('');
+    if (items) $('help').innerHTML = items;
+    if (!liveReady && view.question) ask(view.question);
+}
+
+function ask(q) {
+    if (q && lastQuestion && q.text === lastQuestion.text) return;
+    lastQuestion = q;
+    $('question').textContent = q ? q.text : 'Thank you. Stay on the line if you can.';
+    $('btn-replay').classList.toggle('hidden', !q);
+    if (q && !voiceInterface.speak(q.text, q.language)) note('No voice for this language in this browser; please read the question.');
+}
+
+function line(who, text) {
+    $('transcript').insertAdjacentHTML('beforeend', `<div class="flex ${who === 'caller' ? 'justify-end' : ''}"><div class="max-w-[85%] px-3 py-1.5 rounded-xl ${who === 'caller' ? 'bg-slate-700' : 'bg-cyan-950 border border-cyan-800'}">${esc(text)}</div></div>`);
+    $('transcript').scrollTop = $('transcript').scrollHeight;
+}
+
+function callerApi(path, body) {
+    return fetch(`/api/calls/${call.incident_id}/${path}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Caller-Token': call.caller_token }, body: JSON.stringify(body || {}),
+    }).then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status); return r.json(); });
+}
+
+async function send(text) {
+    if (!call || !text || !text.trim()) return;
+    if (client && liveReady) { client.say(text.trim()); line('caller', text.trim()); return; }
+    note('Sending…');
+    try {
+        render(await callerApi('say', { transcript: text.trim(), language: lang() }));
+        note('');
+    } catch (err) {
+        note('Could not send: ' + err.message);
+    }
+}
+
+function shareLocation() {
+    if (!navigator.geolocation || !window.isSecureContext) return;
+    navigator.geolocation.getCurrentPosition(
+        (p) => callerApi('location', { lat: p.coords.latitude, lon: p.coords.longitude, accuracy_m: p.coords.accuracy })
+            .then(() => note('📍 Your location was shared with the operator.')).catch(() => {}),
+        (err) => note('Location not shared (' + err.message + ').'),
+        { enableHighAccuracy: true, timeout: 10000 });
+}
+
+function useFallback(reason) {
+    if (client) { const c = client; client = null; c.stop(); }
+    $('live-box').classList.add('hidden');
+    $('fallback-box').classList.remove('hidden');
+    $('call-state').textContent = 'Connected';
+    if (reason) note(reason);
+    if (!lastQuestion) ask({ text: lang() === 'ta' ? 'உங்கள் அவசரநிலை என்ன? எங்கே நடக்கிறது?' : 'What is your emergency, and where is it happening?', language: lang() });
+}
+
+function voiceIsLive() {
+    liveReady = true;
+    $('call-state').textContent = 'Connected to the RESQ assistant';
+    $('live-box').classList.remove('hidden');
+    $('fallback-box').classList.add('hidden');
+    note('');
+}
+
+async function startVoice() {
+    if (!window.isSecureContext || !window.AudioWorkletNode) return useFallback();
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    client = new LiveCallClient({
+        url: `${proto}://${location.host}/ws/live/${call.incident_id}?token=${encodeURIComponent(call.caller_token)}`,
+        onLevel: (v) => { $('level').style.width = Math.min(100, v * 250) + '%'; },
+        onEvent: (m) => {
+            if (m.type === 'status' && m.status === 'live') voiceIsLive();
+            else if (m.type === 'caller_partial') $('partial').textContent = m.text;
+            else if (m.type === 'agent' || m.type === 'caller') { $('partial').textContent = ''; if (m.type === 'agent') line('agent', m.text); }
+            else if (m.type === 'error') useFallback(m.message + '. Tap the mic or type instead; an operator can see your call.');
+            else if (m.type === 'ended') useFallback('The assistant has finished. You can still type, or hang up.');
+        },
+    });
+    // Until the voice line is live, the caller can already tap the mic or type
+    $('fallback-box').classList.remove('hidden');
+    note('Allow the microphone to talk to the assistant. You can type meanwhile.');
+    setTimeout(() => { if (client && !liveReady) useFallback('Voice could not start. Tap the mic or type instead.'); }, 20000);
+    try {
+        await client.start();
+    } catch (err) {
+        useFallback('Voice is not available here (' + err.message + '). Tap the mic or type instead.');
+    }
+}
+
+$('btn-call').onclick = async () => {
+    $('btn-call').disabled = true;
+    try {
+        const r = await fetch('/api/calls', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language: lang() }) });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
+        call = await r.json();
+        window.RESQ_CALLER = call;  // lets voice_recorder.js send audio for this call only
+        startedAt = Date.now();
+        $('pre-call').classList.add('hidden');
+        $('in-call').classList.remove('hidden');
+        timer = setInterval(() => {
+            const s = Math.round((Date.now() - startedAt) / 1000);
+            $('call-time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        }, 1000);
+        stream = new EventSource(`/api/calls/${call.incident_id}/stream?token=${encodeURIComponent(call.caller_token)}`);
+        stream.onmessage = (e) => { try { render(JSON.parse(e.data).data); } catch (err) {} };
+        shareLocation();
+        await startVoice();
+    } catch (err) {
+        note('Could not connect: ' + err.message);
+        $('btn-call').disabled = false;
+    }
+};
+
+$('btn-mic').onclick = async () => {
+    const recording = await voiceInterface.toggleRecording('caller-wave',
+        (text, isFinal) => { $('preview').textContent = text; if (isFinal) { send(text); $('preview').textContent = ''; } },
+        (message) => note(message));
+    $('btn-mic').classList.toggle('bg-red-600', recording);
+    $('btn-mic').classList.toggle('bg-cyan-600', !recording);
+    $('mic-label').textContent = recording ? 'Listening… tap to send' : 'Tap to speak';
+};
+
+$('btn-send').onclick = () => { send($('typed').value); $('typed').value = ''; };
+$('typed').onkeydown = (e) => { if (e.key === 'Enter') $('btn-send').click(); };
+$('btn-replay').onclick = () => { const q = lastQuestion; lastQuestion = null; ask(q); };
+
+$('btn-hangup').onclick = async () => {
+    if (client) { const c = client; client = null; await c.stop(); }
+    if (call) { try { await callerApi('hangup'); } catch (e) { /* the report is kept either way */ } }
+    if (stream) stream.close();
+    clearInterval(timer);
+    window.speechSynthesis && window.speechSynthesis.cancel();
+    $('in-call').classList.add('hidden');
+    $('ended').classList.remove('hidden');
+};
+</script>
+</body>
+</html>

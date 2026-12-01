@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RESQ Metrics</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="min-h-screen p-4">
+<main class="max-w-5xl mx-auto space-y-4">
+    <header class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-3">
+            <div class="logo-mark"><i class="fas fa-chart-simple"></i></div>
+            <div>
+                <h1 class="text-lg font-extrabold">Metrics</h1>
+                <p class="text-[12px] text-slate-400">Every call in this RESQ database. Demo data, not real emergencies.</p>
+            </div>
+        </div>
+        <div class="flex gap-2">
+            <a href="/api/export/timeline.csv" class="btn btn-ghost"><i class="fas fa-file-csv"></i> Export audit trail (CSV)</a>
+            <a href="/" class="btn btn-ghost"><i class="fas fa-table-columns"></i> Dashboard</a>
+        </div>
+    </header>
+    <section id="tiles" class="grid grid-cols-2 md:grid-cols-4 gap-3"></section>
+    <div class="grid md:grid-cols-2 gap-4">
+        <section class="card p-4"><h2 class="section-title mb-3">Calls by type</h2><div id="by-category" class="space-y-2"></div></section>
+        <section class="card p-4"><h2 class="section-title mb-3">How calls ended</h2><div id="by-outcome" class="space-y-2"></div></section>
+    </div>
+</main>
+<script src="/static/js/api.js"></script>
+<script>
+const fmt = (s) => s == null ? '—' : s < 90 ? `${s} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+function bars(el, data) {
+    const entries = Object.entries(data).sort((a, b) => b[1] - a[1]);
+    const max = Math.max(1, ...entries.map(e => e[1]));
+    el.innerHTML = entries.length ? entries.map(([k, v]) => `
+        <div><div class="flex justify-between text-[12px]"><span>${esc(k.replace(/_/g, ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase()))}</span><span class="font-bold">${v}</span></div>
+        <div class="h-2 rounded bg-slate-800"><div class="h-2 rounded bg-cyan-400" style="width:${v / max * 100}%"></div></div></div>`).join('')
+        : '<p class="text-slate-500 text-sm">No data yet</p>';
+}
+API.get('/api/metrics').then(m => {
+    const tiles = [
+        ['Calls', m.calls, ''], ['Open now', m.open, ''], ['AI voice calls', m.live_voice_calls, ''],
+        ['Median time to first pre-alert', fmt(m.median_seconds_to_first_pre_alert), 'Call start to the first department alerted'],
+        ['Median time to confirmed dispatch', fmt(m.median_seconds_to_first_dispatch), 'Call start to the first confirmed dispatch'],
+        ['Median time to acknowledge', fmt(m.median_seconds_to_acknowledge), 'Dispatch to the department acknowledging'],
+        ['AI fallback rate', m.ai_fallback_rate == null ? '—' : Math.round(m.ai_fallback_rate * 100) + '%', 'Calls where the AI failed and keyword rules were used'],
+        ['Operator corrections', m.operator_corrections, 'Details an operator corrected or verified'],
+        ['"Needs a human" alerts', m.needs_human_alerts, ''],
+        ['Recording disagreements', m.recording_disagreements, 'Calls where the re-check of the recording disagreed'],
+    ];
+    document.getElementById('tiles').innerHTML = tiles.map(([label, value, hint]) => `
+        <div class="card p-3" title="${esc(hint)}"><div class="stat-num">${esc(value)}</div><div class="stat-label">${esc(label)}</div></div>`).join('');
+    bars(document.getElementById('by-category'), m.by_category);
+    bars(document.getElementById('by-outcome'), m.by_outcome);
+}).catch(() => { location.href = '/login?next=/metrics'; });
+</script>
+</body>
+</html>

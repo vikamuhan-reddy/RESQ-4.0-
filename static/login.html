@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RESQ Operator Login</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+<form id="form" class="card p-6 w-full max-w-sm space-y-4">
+    <div class="flex items-center gap-3">
+        <div class="logo-mark"><i class="fas fa-tower-broadcast"></i></div>
+        <div>
+            <h1 class="text-lg font-extrabold">RESQ Command Centre</h1>
+            <p class="text-[12px] text-slate-400">Operator login</p>
+        </div>
+    </div>
+    <label class="block text-[12px] text-slate-300">Your name (shown in the audit trail)
+        <input id="name" class="field w-full mt-1" maxlength="40" value="Operator" required></label>
+    <label class="block text-[12px] text-slate-300">Password
+        <input id="password" type="password" class="field w-full mt-1" autocomplete="current-password" required autofocus></label>
+    <button class="btn btn-primary w-full"><i class="fas fa-right-to-bracket"></i> Log in</button>
+    <p id="error" class="text-[12px] text-rose-300 min-h-[1rem]"></p>
+    <p class="text-[11px] text-slate-500">The password is OPERATOR_PASSWORD in the server's .env. If it isn't set, the server prints one in its terminal when it starts.</p>
+</form>
+<script>
+try { document.getElementById('name').value = localStorage.getItem('resq-operator') || 'Operator'; } catch (e) {}
+document.getElementById('form').onsubmit = async (e) => {
+    e.preventDefault();
+    const name = document.getElementById('name').value.trim() || 'Operator';
+    const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, password: document.getElementById('password').value }) });
+    if (!res.ok) {
+        document.getElementById('error').textContent = res.status === 429 ? 'Too many tries. Wait a few minutes.' : 'Wrong password.';
+        return;
+    }
+    try { localStorage.setItem('resq-operator', name); } catch (e) {}
+    const next = new URLSearchParams(location.search).get('next');
+    location.href = next && next.startsWith('/') && !next.startsWith('//') ? next : '/';
+};
+</script>
+</body>
+</html>

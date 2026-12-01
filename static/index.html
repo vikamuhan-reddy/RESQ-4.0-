@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RESQ Command Centre</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f43f5e'/%3E%3Cpath d='M16 7v18M7 16h18' stroke='white' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="lg:h-screen flex flex-col lg:overflow-hidden">
+
+    <!-- ===================== Top bar ===================== -->
+    <header class="topbar shrink-0 px-5 py-3 flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div class="flex items-center gap-3">
+            <div class="logo-mark"><i class="fas fa-tower-broadcast"></i></div>
+            <div>
+                <h1 class="text-[17px] font-extrabold tracking-tight leading-none">RESQ <span class="text-cyan-400">Command Centre</span></h1>
+                <p class="hidden 2xl:block text-[11px] text-slate-400 mt-1">AI co-pilot for emergency call-takers · Chennai</p>
+            </div>
+        </div>
+
+        <!-- Live numbers -->
+        <div class="flex items-stretch gap-2">
+            <div class="stat"><span id="stat-open" class="stat-num">0</span><span class="stat-label">Open calls</span></div>
+            <div class="stat stat-red"><span id="stat-critical" class="stat-num">0</span><span class="stat-label">Critical</span></div>
+            <div class="stat stat-amber"><span id="stat-pending" class="stat-num">0</span><span class="stat-label">Awaiting dispatch</span></div>
+            <div class="stat stat-green"><span id="stat-sent" class="stat-num">0</span><span class="stat-label">Units notified</span></div>
+        </div>
+
+        <div class="flex-1"></div>
+
+        <!-- Which AI services are live -->
+        <div class="flex items-center gap-1.5" title="Services switch themselves off when their key is missing">
+            <span id="svc-gemini" class="svc"><i class="fas fa-wand-magic-sparkles"></i><span class="hidden 2xl:inline">Gemini</span></span>
+            <span id="svc-lyzr" class="svc"><i class="fas fa-file-medical"></i><span class="hidden 2xl:inline">Lyzr</span></span>
+            <span id="svc-band" class="svc"><i class="fas fa-people-arrows"></i><span class="hidden 2xl:inline">BAND</span></span>
+            <span id="svc-telegram" class="svc"><i class="fab fa-telegram"></i><span class="hidden 2xl:inline">Telegram</span></span>
+        </div>
+
+        <span class="sim-pill" title="Every dispatch is marked SIMULATION. No real agency is contacted."><i class="fas fa-flask"></i> Simulation</span>
+
+        <div class="flex items-center gap-2">
+            <a href="/bridge" target="_blank" class="btn btn-ghost" title="Bridge a phone call to the RESQ voice agent"><i class="fas fa-headset"></i><span class="hidden 2xl:inline"> AI phone line</span></a>
+            <a href="/caller" target="_blank" class="btn btn-ghost" title="Open the caller's screen (web call)"><i class="fas fa-mobile-screen"></i><span class="hidden 2xl:inline"> Caller screen</span></a>
+            <a href="/metrics" target="_blank" class="btn btn-ghost" title="Metrics and audit export"><i class="fas fa-chart-simple"></i></a>
+            <button onclick="logout()" class="btn btn-ghost" title="Log out"><i class="fas fa-user"></i><span id="op-name" class="hidden 2xl:inline"></span> <i class="fas fa-right-from-bracket"></i></button>
+            <button onclick="createNewIncident()" class="btn btn-primary"><i class="fas fa-phone-volume"></i> New call</button>
+        </div>
+    </header>
+
+    <div class="flex-1 flex flex-col lg:flex-row min-h-0">
+
+        <!-- ===================== Queue ===================== -->
+        <aside class="queue-pane shrink-0 lg:w-[330px] flex flex-col min-h-0">
+            <div class="px-4 pt-4 pb-3 flex items-center justify-between">
+                <div>
+                    <h2 class="pane-title">Live queue</h2>
+                    <p class="text-[11px] text-slate-500">Newest first · updates in real time</p>
+                </div>
+                <span id="queue-count" class="count-pill">0</span>
+            </div>
+            <div class="px-3 pb-3 space-y-2">
+                <div class="flex gap-1 text-[12px]" role="tablist">
+                    <button data-view="open" class="qtab btn btn-ghost btn-small flex-1 !bg-cyan-500/15 !text-cyan-200">Open</button>
+                    <button data-view="closed" class="qtab btn btn-ghost btn-small flex-1">Closed</button>
+                    <button data-view="all" class="qtab btn btn-ghost btn-small flex-1">All</button>
+                </div>
+                <input id="queue-search" class="field w-full !py-1.5 !text-[12px]" placeholder="Search ID, place or type…">
+            </div>
+            <div id="queue-list" class="flex-1 overflow-y-auto px-3 pb-4 space-y-2 max-h-[40vh] lg:max-h-none"></div>
+        </aside>
+
+        <!-- ===================== Workspace ===================== -->
+        <main class="flex-1 overflow-y-auto min-h-0">
+            <div class="max-w-[1500px] mx-auto p-4 lg:p-5 space-y-4">
+
+                <!-- Empty state -->
+                <div id="detail-empty" class="card p-10 text-center">
+                    <div class="logo-mark mx-auto mb-4 !w-14 !h-14 text-2xl"><i class="fas fa-headset"></i></div>
+                    <h2 class="text-lg font-bold">No call selected</h2>
+                    <p class="text-sm text-slate-400 mt-1">Start a <strong>New call</strong>, or speak / type a caller's words in the call console below.</p>
+                </div>
+
+                <!-- Incident header -->
+                <section id="detail-view" class="card p-4 hidden">
+                    <div id="human-alert" class="hidden mb-4 rounded-xl px-4 py-3 bg-rose-500/15 border border-rose-500/50 flex flex-wrap items-center gap-3">
+                        <i class="fas fa-triangle-exclamation text-rose-300 text-lg"></i>
+                        <div class="flex-1 min-w-0">
+                            <div class="text-[11px] uppercase tracking-wider font-bold text-rose-300">Needs a human</div>
+                            <div id="human-alert-text" class="text-sm text-rose-100"></div>
+                        </div>
+                        <button onclick="humanHandled()" class="btn btn-confirm"><i class="fas fa-check"></i> I'm handling it</button>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-4">
+                        <div id="detail-icon" class="cat-icon"><i class="fas fa-triangle-exclamation"></i></div>
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h2 id="detail-category" class="text-xl font-extrabold tracking-tight">—</h2>
+                                <span id="detail-urgency" class="chip">—</span>
+                                <span id="detail-state" class="chip chip-slate">—</span>
+                                <span id="detail-conn" class="chip chip-green">CONNECTED</span>
+                                <span id="detail-live" class="chip chip-cyan hidden"></span>
+                                <span id="detail-outcome" class="chip chip-slate hidden"></span>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-slate-400">
+                                <span id="detail-id" class="font-mono text-cyan-300">INC-NONE</span>
+                                <span id="detail-location" class="truncate max-w-[420px]"><i class="fas fa-location-dot mr-1"></i>—</span>
+                            </div>
+                        </div>
+                        <div class="flex-1"></div>
+                        <span id="detail-timer" class="timer"></span>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2 mt-4 pt-4 border-t border-white/5">
+                        <button onclick="continueCall()" class="btn btn-ghost" title="Send the next statements to this incident (e.g. a callback)"><i class="fas fa-phone-volume"></i> Continue<span class="hidden 2xl:inline"> this</span> call</button>
+                        <button onclick="acknowledgeCurrentIncident()" class="btn btn-ghost"><i class="fas fa-user-check"></i> Take ownership</button>
+                        <button onclick="simulateCallerDisconnect()" class="btn btn-ghost text-violet-300" title="Demo: the caller's line drops mid-call"><i class="fas fa-phone-slash"></i><span class="hidden 2xl:inline"> Simulate</span> Drop call</button>
+                        <button id="btn-retry-ai" onclick="retryAI()" class="btn btn-ghost text-amber-300 hidden" title="The AI was unavailable; read the call again"><i class="fas fa-rotate"></i> Retry with AI</button>
+                        <button id="btn-close" onclick="openCloseDialog()" class="btn btn-ghost"><i class="fas fa-flag-checkered"></i> Close</button>
+                        <button id="btn-reopen" onclick="reopenIncident()" class="btn btn-ghost hidden"><i class="fas fa-folder-open"></i> Reopen</button>
+                        <div class="flex-1"></div>
+                        <span class="hidden 2xl:inline text-[11px] uppercase tracking-wider text-slate-500 font-semibold mr-1">Add department</span>
+                        <button onclick="proposeAction('DISPATCH_EMS', 'Ambulance (108)')" class="btn btn-dept"><i class="fas fa-truck-medical text-rose-300"></i> Ambulance</button>
+                        <button onclick="proposeAction('NOTIFY_FIRE_RESCUE', 'Fire & Rescue (101)')" class="btn btn-dept"><i class="fas fa-fire-extinguisher text-orange-300"></i> Fire</button>
+                        <button onclick="proposeAction('ALERT_POLICE', 'Police (100)')" class="btn btn-dept"><i class="fas fa-shield-halved text-sky-300"></i> Police</button>
+                        <button onclick="proposeAction('ALERT_TRAFFIC_POLICE', 'Traffic Police')" class="btn btn-dept"><i class="fas fa-traffic-light text-amber-300"></i> Traffic</button>
+                    </div>
+                </section>
+
+                <!-- Call console: what the caller says goes in here -->
+                <section class="card p-4 console">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="section-icon bg-cyan-500/15 text-cyan-300"><i class="fas fa-microphone-lines"></i></span>
+                            <h3 class="section-title">Call console</h3>
+                            <span id="call-target" class="text-[11px] font-mono ml-2"></span>
+                        </div>
+                        <div class="flex items-center gap-1.5 text-[11px]">
+                            <span class="text-slate-500 mr-1">Try:</span>
+                            <button class="sample" onclick="fillSample('வணக்கம், அண்ணா மேம்பாலம் அருகே ஒரு பெரிய விபத்து. இரண்டு பேர் பலத்த காயமடைந்துள்ளனர். நான் இங்க இல்ல, என் அலுவலகத்திலிருந்து பார்க்கிறேன்.', 'ta')">Tamil crash</button>
+                            <button class="sample" onclick="fillSample('Fire in a textile shop near Vadapalani signal, one man has burns on his arm and there is a lot of smoke.', 'en')">English fire</button>
+                            <button class="sample" onclick="fillSample('Egmore station platform la oru periyavar collapse aagitaaru, breathing sariya illa, seekiram vaanga', 'en')">Tanglish medical</button>
+                        </div>
+                    </div>
+                    <div class="flex flex-col md:flex-row items-stretch md:items-center gap-2">
+                        <select id="voice-lang-select" class="field md:w-36">
+                            <option value="ta" selected>தமிழ் Tamil</option>
+                            <option value="en">English</option>
+                        </select>
+                        <button id="btn-record" class="btn btn-mic"><i class="fas fa-microphone"></i> Push to talk</button>
+                        <canvas id="waveform-canvas" width="160" height="38" class="hidden sm:block w-40 h-[38px] shrink-0"></canvas>
+                        <input id="voice-transcript-input" type="text" class="field flex-1" placeholder="Speak, or type what the caller says (Tamil, English or mixed)…">
+                        <button id="btn-submit-intake" class="btn btn-primary"><i class="fas fa-bolt"></i> Analyse</button>
+                    </div>
+                    <div id="voice-status" class="voice-status"></div>
+                </section>
+
+                <div id="detail-body" class="space-y-4 hidden">
+                <!-- Conversation + next question -->
+                <section class="card p-4">
+                    <div class="flex items-center justify-between mb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="section-icon bg-sky-500/15 text-sky-300"><i class="fas fa-comments"></i></span>
+                            <h3 class="section-title">Conversation</h3>
+                        </div>
+                        <span class="text-[11px] text-slate-500">every turn is stored</span>
+                    </div>
+                    <div id="follow-up-card" class="ask-next hidden">
+                        <div class="flex items-start gap-3">
+                            <span class="section-icon bg-cyan-400/20 text-cyan-200 shrink-0"><i class="fas fa-circle-question"></i></span>
+                            <div class="flex-1 min-w-0">
+                                <div class="text-[11px] uppercase tracking-wider font-bold text-cyan-300">Ask the caller next</div>
+                                <p id="follow-up-text" class="text-[15px] font-semibold text-white mt-0.5"></p>
+                                <p id="follow-up-rationale" class="text-[11px] text-slate-400 mt-0.5"></p>
+                            </div>
+                            <button id="btn-speak-question" class="btn btn-primary !py-1.5 shrink-0"><i class="fas fa-volume-high"></i> Speak</button>
+                        </div>
+                    </div>
+                    <div id="second-pass" class="hidden mt-3 rounded-xl px-3 py-2 text-sm"></div>
+                    <div id="recording" class="hidden mt-3 flex items-center gap-2 text-[12px] text-slate-400">
+                        <i class="fas fa-file-audio"></i> Caller audio <audio id="recording-audio" controls preload="none" class="h-8 flex-1"></audio>
+                    </div>
+                    <div id="conversation" class="space-y-2 max-h-64 overflow-y-auto pr-1 text-sm mt-3"></div>
+                </section>
+
+                <!-- Location + extracted details -->
+                <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+                    <section class="card p-4 xl:col-span-7 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <span class="section-icon bg-rose-500/15 text-rose-300"><i class="fas fa-location-crosshairs"></i></span>
+                                <h3 class="section-title">Location</h3>
+                            </div>
+                            <span id="loc-separation-badge" class="chip chip-cyan hidden">CALLER AWAY FROM SCENE</span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div class="loc-box loc-incident">
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="loc-label text-rose-300"><i class="fas fa-burst mr-1"></i>Incident</span>
+                                    <span id="loc-incident-status" class="chip chip-amber">UNCERTAIN</span>
+                                </div>
+                                <div id="loc-incident-desc" class="text-sm font-semibold">Pending</div>
+                                <div class="text-[11px] text-slate-500 mt-1">Precision: <span id="loc-incident-precision" class="text-slate-400">—</span></div>
+                            </div>
+                            <div class="loc-box loc-caller">
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="loc-label text-cyan-300"><i class="fas fa-user mr-1"></i>Caller</span>
+                                    <span id="loc-caller-status" class="chip chip-cyan">—</span>
+                                </div>
+                                <div id="loc-caller-desc" class="text-sm font-semibold">Pending</div>
+                                <div class="text-[11px] text-slate-500 mt-1">Precision: <span id="loc-caller-precision" class="text-slate-400">—</span></div>
+                            </div>
+                        </div>
+                        <div id="incident-map"></div>
+                        <div class="flex items-start justify-between gap-3">
+                            <div>
+                                <p id="map-notice" class="hidden text-[12px] text-amber-300"></p>
+                                <p class="text-[11px] text-slate-500">Click the map to place the incident yourself. A pin is only <em>confirmed</em> once an operator says so.</p>
+                            </div>
+                            <button onclick="findLocationOnMap()" class="btn btn-ghost shrink-0"><i class="fas fa-magnifying-glass-location"></i> Find on map</button>
+                        </div>
+                    </section>
+
+                    <section class="card p-4 xl:col-span-5 flex flex-col">
+                        <div class="flex items-center justify-between mb-3">
+                            <div class="flex items-center gap-2">
+                                <span class="section-icon bg-violet-500/15 text-violet-300"><i class="fas fa-fingerprint"></i></span>
+                                <h3 class="section-title">What we know</h3>
+                            </div>
+                            <span class="text-[11px] text-slate-500">source · confidence · verified?</span>
+                        </div>
+                        <div class="sub-label mb-1">Checklist: what the AI still needs</div>
+                        <div id="checklist" class="grid grid-cols-2 gap-1.5 mb-3"></div>
+                        <div id="fields-container" class="space-y-2 flex-1 overflow-y-auto pr-1 max-h-[460px]"></div>
+                    </section>
+                </div>
+
+                <!-- Agents: reasoning, dispatch, audit trail -->
+                <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+                    <section class="card p-4 space-y-3">
+                        <div class="flex items-center gap-2">
+                            <span class="section-icon bg-amber-500/15 text-amber-300"><i class="fas fa-brain"></i></span>
+                            <h3 class="section-title">Reasoning agent</h3>
+                        </div>
+                        <div>
+                            <div class="sub-label">Why this urgency</div>
+                            <p id="reasoning-urgency" class="text-sm text-slate-200 mt-1"></p>
+                        </div>
+                        <div>
+                            <div class="sub-label">Intake completeness</div>
+                            <div id="reasoning-completeness"></div>
+                        </div>
+                        <div>
+                            <div class="sub-label">Still missing</div>
+                            <div id="reasoning-missing" class="flex flex-wrap gap-1.5 mt-1"></div>
+                        </div>
+                        <div>
+                            <div class="sub-label">Contradictions</div>
+                            <div id="reasoning-contradictions" class="mt-1 space-y-1"></div>
+                        </div>
+                        <div>
+                            <div class="sub-label">Possible duplicate reports</div>
+                            <div id="reasoning-duplicates" class="mt-1 space-y-1.5"></div>
+                        </div>
+                        <div>
+                            <div class="sub-label">Recommended next steps</div>
+                            <ul id="reasoning-recs" class="mt-1 space-y-1"></ul>
+                        </div>
+                    </section>
+
+                    <section class="card p-4 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <span class="section-icon bg-emerald-500/15 text-emerald-300"><i class="fas fa-paper-plane"></i></span>
+                                <h3 class="section-title">Dispatch</h3>
+                            </div>
+                            <span class="text-[11px] text-slate-500">human confirms every dispatch</span>
+                        </div>
+                        <div id="coordination-actions-list" class="space-y-2.5 max-h-[520px] overflow-y-auto pr-1"></div>
+                    </section>
+
+                    <section class="card p-4 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <span class="section-icon bg-slate-400/15 text-slate-200"><i class="fas fa-clock-rotate-left"></i></span>
+                                <h3 class="section-title">Agent activity</h3>
+                            </div>
+                            <span class="text-[11px] text-slate-500">audit trail, newest first</span>
+                        </div>
+                        <div id="timeline-container" class="timeline max-h-[520px] overflow-y-auto pr-1"></div>
+                    </section>
+                </div>
+                </div>
+
+                <footer class="text-center text-[11px] text-slate-600 py-3">
+                    RESQ · built for calls where the line may drop, the AI may fail, and the incident still matters
+                </footer>
+            </div>
+        </main>
+    </div>
+
+    <div id="close-dialog" class="hidden fixed inset-0 z-[2000] bg-black/60 flex items-center justify-center p-4">
+        <div class="card p-5 w-full max-w-sm space-y-3">
+            <h3 class="section-title">Close this call</h3>
+            <label class="block text-[12px] text-slate-300">Outcome
+                <select id="close-outcome" class="field w-full mt-1">
+                    <option value="RESOLVED">Resolved</option>
+                    <option value="FALSE_ALARM">False alarm</option>
+                    <option value="DUPLICATE">Duplicate report</option>
+                    <option value="UNABLE_TO_REACH">Unable to reach the caller</option>
+                </select></label>
+            <label class="block text-[12px] text-slate-300">Note (optional)
+                <input id="close-note" class="field w-full mt-1" maxlength="300"></label>
+            <p id="close-warning" class="text-[12px] text-amber-300"></p>
+            <div class="flex justify-end gap-2">
+                <button onclick="document.getElementById('close-dialog').classList.add('hidden')" class="btn btn-ghost">Cancel</button>
+                <button onclick="closeIncident()" class="btn btn-confirm"><i class="fas fa-flag-checkered"></i> Close call</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/api.js"></script>
+    <script src="/static/js/map.js"></script>
+    <script src="/static/js/voice_recorder.js"></script>
+    <script src="/static/js/app.js"></script>
+</body>
+</html>

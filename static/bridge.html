@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RESQ AI Phone Line</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="min-h-screen p-4">
+<main class="max-w-3xl mx-auto space-y-4">
+    <header class="flex items-center justify-between">
+        <div class="flex items-center gap-3">
+            <div class="logo-mark"><i class="fas fa-phone-volume"></i></div>
+            <div>
+                <h1 class="text-lg font-extrabold">AI phone line</h1>
+                <p class="text-[12px] text-slate-400">Your phone answers; this laptop lets the RESQ voice agent talk on the call.</p>
+            </div>
+        </div>
+        <a href="/" class="btn btn-ghost"><i class="fas fa-table-columns"></i> Dashboard</a>
+    </header>
+
+    <section class="card p-4 space-y-3">
+        <h2 class="section-title">1. Audio devices</h2>
+        <p class="text-[12px] text-slate-400">The phone is connected to this laptop with Windows Phone Link. Phone Link's speaker output goes into
+            one virtual cable (the AI listens to it); the AI speaks into a second cable that Phone Link uses as its microphone.</p>
+        <div class="grid sm:grid-cols-2 gap-3">
+            <label class="text-[12px] text-slate-300">AI listens to (the caller's voice)
+                <select id="in-dev" class="field w-full mt-1"></select></label>
+            <label class="text-[12px] text-slate-300">AI speaks into (the call)
+                <div class="flex gap-2 mt-1"><select id="out-dev" class="field flex-1"></select>
+                <button id="btn-test" class="btn btn-ghost" title="Play a test tone on this device"><i class="fas fa-volume-high"></i></button></div></label>
+            <label class="text-[12px] text-slate-300">Monitor on (the team hears both sides; optional)
+                <select id="mon-dev" class="field w-full mt-1"></select></label>
+            <label class="text-[12px] text-slate-300 flex items-center gap-2 mt-5">
+                <input id="bridge-mode" type="checkbox" checked> Phone bridge mode (no echo cancellation on the cable)</label>
+        </div>
+        <button id="btn-refresh" class="btn btn-ghost btn-small"><i class="fas fa-rotate"></i> Refresh device list</button>
+    </section>
+
+    <section class="card p-4 space-y-3">
+        <h2 class="section-title">2. Take the call</h2>
+        <ol class="text-[13px] text-slate-300 list-decimal list-inside space-y-1">
+            <li>When the RESQ phone rings, answer it <strong>in Phone Link</strong> on this laptop.</li>
+            <li>Press <strong>Start AI</strong>. The agent greets the caller and starts asking questions.</li>
+            <li>Watch the dashboard. Press <strong>I'll take over</strong> any time to stop the AI.</li>
+        </ol>
+        <div class="flex flex-wrap items-center gap-2">
+            <select id="lang" class="field"><option value="ta">Caller likely speaks Tamil</option><option value="en">Caller likely speaks English</option></select>
+            <button id="btn-start" class="btn btn-primary"><i class="fas fa-robot"></i> Start AI</button>
+            <button id="btn-stop" class="btn btn-mic hidden"><i class="fas fa-hand"></i> I'll take over</button>
+            <span id="status" class="chip chip-slate">Idle</span>
+            <span id="timer" class="font-mono text-[12px] text-slate-400"></span>
+            <a id="open-incident" class="text-cyan-300 text-[12px] hidden" target="_blank">Open this call on the dashboard</a>
+        </div>
+        <div class="h-2 rounded bg-slate-800 overflow-hidden" title="Caller audio level"><div id="level" class="h-2 bg-emerald-400" style="width:0%"></div></div>
+        <p id="note" class="text-[12px] text-amber-300"></p>
+    </section>
+
+    <section class="card p-4">
+        <h2 class="section-title mb-2">Live transcript</h2>
+        <div id="transcript" class="space-y-2 max-h-[45vh] overflow-y-auto text-sm"></div>
+        <p id="partial" class="text-[12px] text-slate-500 italic mt-2"></p>
+    </section>
+</main>
+
+<script src="/static/js/api.js"></script>
+<script src="/static/js/live_call.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+let client = null, incidentId = null, timer = null;
+const save = (k, v) => { try { localStorage.setItem('resq-bridge-' + k, v); } catch (e) {} };
+const load = (k) => { try { return localStorage.getItem('resq-bridge-' + k) || ''; } catch (e) { return ''; } };
+
+async function fillDevices() {
+    const fill = (sel, list, key, withNone) => {
+        sel.innerHTML = (withNone ? '<option value="">None</option>' : '<option value="">System default</option>')
+            + list.map(d => `<option value="${esc(d.deviceId)}">${esc(d.label || d.deviceId.slice(0, 8))}</option>`).join('');
+        sel.value = load(key);
+        sel.onchange = () => save(key, sel.value);
+    };
+    const all = (inputs, outputs) => {
+        fill($('in-dev'), inputs, 'in');
+        fill($('out-dev'), outputs, 'out');
+        fill($('mon-dev'), outputs, 'mon', true);
+    };
+    all([], []);  // defaults first; device names appear once the microphone is allowed
+    $('note').textContent = 'Allow the microphone so the device names appear.';
+    const { inputs, outputs } = await LiveCallClient.devices();
+    all(inputs, outputs);
+    $('note').textContent = '';
+}
+
+function line(who, text) {
+    const box = $('transcript');
+    const cls = who === 'caller' ? 'bubble bubble-caller' : 'bubble bubble-resq ml-auto';
+    box.insertAdjacentHTML('beforeend', `<div class="flex ${who === 'caller' ? '' : 'justify-end'}"><div class="${cls}"><span class="bubble-meta">${who === 'caller' ? 'CALLER' : 'RESQ AI'}</span>${esc(text)}</div></div>`);
+    box.scrollTop = box.scrollHeight;
+}
+
+function setStatus(text, cls) {
+    $('status').textContent = text;
+    $('status').className = `chip ${cls}`;
+}
+
+async function startAI() {
+    $('note').textContent = '';
+    $('btn-start').disabled = true;
+    try {
+        const inc = await API.post('/api/incidents', { category: 'Other Emergency', language: $('lang').value });
+        incidentId = inc.incident_id;
+        $('open-incident').href = '/';
+        $('open-incident').classList.remove('hidden');
+        const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+        client = new LiveCallClient({
+            url: `${proto}://${location.host}/ws/live/${incidentId}`,
+            inputId: $('in-dev').value, outputId: $('out-dev').value, monitorId: $('mon-dev').value,
+            bridge: $('bridge-mode').checked,
+            onLevel: (v) => { $('level').style.width = Math.min(100, v * 250) + '%'; },
+            onEvent: onEvent,
+        });
+        setStatus('Connecting…', 'chip-amber');
+        await client.start();
+        $('btn-stop').classList.remove('hidden');
+        const t0 = Date.now();
+        timer = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); $('timer').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }, 1000);
+    } catch (err) {
+        $('note').textContent = 'Could not start: ' + err.message;
+        setStatus('Idle', 'chip-slate');
+        $('btn-start').disabled = false;
+    }
+}
+
+function onEvent(m) {
+    if (m.type === 'status' && m.status === 'live') setStatus('AI is on the call', 'chip-green');
+    else if (m.type === 'caller_partial') $('partial').textContent = 'Caller: ' + m.text;
+    else if (m.type === 'agent_partial') $('partial').textContent = 'RESQ AI: ' + m.text;
+    else if (m.type === 'caller' || m.type === 'agent') { $('partial').textContent = ''; line(m.type, m.text); }
+    else if (m.type === 'error') { $('note').textContent = m.message + '. Talk to the caller yourself.'; finish('AI stopped', 'chip-red'); }
+    else if (m.type === 'ended' || m.type === 'closed') finish('Ended', 'chip-slate');
+}
+
+async function finish(text, cls) {
+    clearInterval(timer);
+    setStatus(text, cls);
+    $('btn-stop').classList.add('hidden');
+    $('btn-start').disabled = false;
+    if (client) { const c = client; client = null; await c.stop(); }
+}
+
+$('btn-start').onclick = startAI;
+$('btn-stop').onclick = async () => {
+    if (incidentId) API.post(`/api/incidents/${incidentId}/stop-ai`, {}).catch(() => {});
+    $('note').textContent = 'You have taken over. Keep talking to the caller in Phone Link.';
+    finish('Operator took over', 'chip-violet');
+};
+$('btn-test').onclick = () => LiveCallClient.testTone($('out-dev').value);
+$('btn-refresh').onclick = fillDevices;
+$('bridge-mode').checked = load('bridge') !== 'off';
+$('bridge-mode').onchange = () => save('bridge', $('bridge-mode').checked ? 'on' : 'off');
+fillDevices();
+</script>
+</body>
+</html>
